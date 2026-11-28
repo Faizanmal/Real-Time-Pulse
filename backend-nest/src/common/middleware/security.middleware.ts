@@ -71,10 +71,13 @@ export class SecurityMiddleware implements NestMiddleware {
 
   async use(req: Request, res: Response, next: NextFunction): Promise<void> {
     const context = this.extractSecurityContext(req);
+    const isLocalHealthCheck = this.isLocalHealthCheck(req);
 
     try {
       // Check if IP is blocked
-      if (await this.isIpBlocked(context.ip)) {
+      // Docker health checks use loopback and must keep working even if that address
+      // was temporarily blocked by an earlier, misconfigured health check.
+      if (!isLocalHealthCheck && (await this.isIpBlocked(context.ip))) {
         this.logger.warn(`Blocked request from banned IP: ${context.ip}`);
         res.status(403).json({
           statusCode: 403,
@@ -90,7 +93,7 @@ export class SecurityMiddleware implements NestMiddleware {
       );
 
       // Detect and log suspicious patterns (skip for whitelisted paths)
-      if (!isWhitelisted) {
+      if (!isWhitelisted && !isLocalHealthCheck) {
         const suspiciousPatterns = this.detectSuspiciousPatterns(req);
         if (suspiciousPatterns.length > 0) {
           await this.handleSuspiciousRequest(context, suspiciousPatterns);
@@ -114,6 +117,20 @@ export class SecurityMiddleware implements NestMiddleware {
       this.logger.error('Security middleware error', error);
       next();
     }
+  }
+
+  private isLocalHealthCheck(req: Request): boolean {
+    if (req.method !== 'GET') return false;
+
+    const healthPaths = new Set(['/api/v1/health/ready', '/api/v1/health/live']);
+    if (!healthPaths.has(req.path)) return false;
+
+    const remoteAddress = req.socket?.remoteAddress || req.ip || '';
+    return (
+      remoteAddress === '127.0.0.1' ||
+      remoteAddress === '::1' ||
+      remoteAddress === '::ffff:127.0.0.1'
+    );
   }
 
   private extractSecurityContext(req: Request): SecurityContext {
