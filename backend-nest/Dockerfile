@@ -29,7 +29,10 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
 WORKDIR /app
 
 # Create non-root user
-RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nestjs
+RUN groupadd --system --gid 1001 nodejs \
+    && useradd --system --uid 1001 --gid nodejs nestjs \
+    && mkdir -p /app/logs \
+    && chown nestjs:nodejs /app/logs
 
 # Copy package files
 COPY package*.json ./

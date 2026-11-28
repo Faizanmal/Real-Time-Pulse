@@ -54,10 +54,28 @@ curl -fsS https://pulse-api.faizanmalik.me/api/v1/health/ready
 ```
 
 Open `https://pulse.faizanmalik.me` in a browser and check account creation,
-sign-in, sign-out, and realtime updates. Add the OAuth callback URLs shown by
-the provider configuration to the corresponding Google/GitHub app if you
-enable those sign-in options. Keep optional integrations disabled until their
-provider credentials and webhook URLs are configured.
+sign-in, sign-out, and realtime updates. If enabling Google or GitHub sign-in,
+register these callback URLs with the providers:
+
+- Google: `https://pulse-api.faizanmalik.me/api/v1/auth/google/callback`
+- GitHub: `https://pulse-api.faizanmalik.me/api/v1/auth/github/callback`
+
+Keep optional integrations disabled until their provider credentials and
+webhook URLs are configured.
+
+## Recover a previously failed initial migration
+
+If the first deployment recorded migration
+`20261128100000_integration_token_encryption_version` as failed, first make sure
+the migration SQL refers to the mapped table `"integrations"`. Then mark only
+that failed attempt as rolled back and rerun the default stack:
+
+```sh
+docker compose run --build --rm migrate node ./scripts/prisma-runner.cjs migrate resolve --rolled-back 20261128100000_integration_token_encryption_version
+docker compose up -d --build
+```
+
+Do not mark it as applied: the failed migration did not add its column.
 
 ## Backups and updates
 

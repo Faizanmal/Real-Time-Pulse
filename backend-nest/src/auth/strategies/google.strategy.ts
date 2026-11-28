@@ -12,7 +12,9 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     const clientSecret = configService.get<string>('oauth.google.clientSecret');
     const callbackURL =
       configService.get<string>('oauth.google.callbackUrl') ||
-      'http://localhost:3001/api/v1/auth/google/callback';
+      (process.env.NODE_ENV === 'production' && process.env.API_DOMAIN
+        ? `https://${process.env.API_DOMAIN.replace(/^https?:\/\//, '').replace(/\/$/, '')}/api/v1/auth/google/callback`
+        : 'http://localhost:3001/api/v1/auth/google/callback');
 
     // Log configuration status
     if (!clientID || !clientSecret) {
@@ -22,7 +24,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       console.error('To enable Google Sign-in, add these to your .env file:');
       console.error('  GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com');
       console.error('  GOOGLE_CLIENT_SECRET=your-client-secret');
-      console.error('  GOOGLE_CALLBACK_URL=http://localhost:3001/api/v1/auth/google/callback');
+      console.error('  GOOGLE_CALLBACK_URL=https://<API_DOMAIN>/api/v1/auth/google/callback');
       console.error('');
       console.error('Get credentials from: https://console.cloud.google.com/apis/credentials');
       console.error('========================================');
