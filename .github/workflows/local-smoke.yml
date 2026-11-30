@@ -34,7 +34,10 @@ jobs:
 
       - name: Backend typecheck and Prisma schema validation
         working-directory: backend-nest
+        env:
+          DATABASE_URL: postgresql://pulse:ci-only-password@127.0.0.1:5432/pulse?schema=public
         run: |
+          node ./scripts/prisma-runner.cjs generate
           npm run typecheck
           npm run prisma:validate
 

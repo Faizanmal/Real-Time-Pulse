@@ -54,6 +54,21 @@ const ROLES = [
   { value: 'viewer', label: 'Viewer', icon: Eye, description: 'View-only access' },
 ];
 
+function asArray<T>(value: unknown): T[] {
+  let current = value;
+
+  // Accept the raw array and the common API envelope/pagination shapes.
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (Array.isArray(current)) return current as T[];
+    if (!current || typeof current !== 'object') return [];
+
+    const record = current as { data?: unknown; items?: unknown; results?: unknown };
+    current = record.data ?? record.items ?? record.results;
+  }
+
+  return Array.isArray(current) ? (current as T[]) : [];
+}
+
 export default function WorkspacesPage() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
@@ -82,14 +97,29 @@ export default function WorkspacesPage() {
         settings: workspaceData.settings,
       });
 
-      const [membersData, invitesData, statsData] = await Promise.all([
+      const [membersResult, invitesResult, statsResult] = await Promise.allSettled([
         workspacesApi.getMembers(workspaceData.id),
         workspacesApi.getInvites(workspaceData.id),
         workspacesApi.getStats(workspaceData.id),
       ]);
-      setMembers(membersData);
-      setInvites(invitesData);
-      setStats(statsData);
+
+      setMembers(membersResult.status === 'fulfilled'
+        ? asArray<WorkspaceMember>(membersResult.value)
+        : []);
+      setInvites(invitesResult.status === 'fulfilled'
+        ? asArray<WorkspaceInvite>(invitesResult.value)
+        : []);
+      setStats(statsResult.status === 'fulfilled' ? statsResult.value : null);
+
+      if (membersResult.status === 'rejected') {
+        console.error('Failed to load workspace members:', membersResult.reason);
+      }
+      if (invitesResult.status === 'rejected') {
+        console.error('Failed to load workspace invitations:', invitesResult.reason);
+      }
+      if (statsResult.status === 'rejected') {
+        console.error('Failed to load workspace statistics:', statsResult.reason);
+      }
     } catch (error) {
       console.error('Failed to load workspace data:', error);
       toast.error('Failed to load workspace data');
@@ -202,7 +232,8 @@ export default function WorkspacesPage() {
   };
 
   const getRoleIcon = (role: string) => {
-    const roleConfig = ROLES.find(r => r.value === role);
+    const normalizedRole = role.toLowerCase();
+    const roleConfig = ROLES.find(r => r.value === normalizedRole);
     if (roleConfig) {
       const Icon = roleConfig.icon;
       return <Icon className="w-4 h-4" />;
@@ -211,7 +242,7 @@ export default function WorkspacesPage() {
   };
 
   const getRoleBadgeVariant = (role: string): 'default' | 'secondary' | 'outline' => {
-    switch (role) {
+    switch (role.toLowerCase()) {
       case 'owner': return 'default';
       case 'admin': return 'secondary';
       default: return 'outline';
@@ -548,12 +579,18 @@ export default function WorkspacesPage() {
                     >
                       <div className="flex items-center gap-4">
                         <Avatar>
-                          <AvatarImage src={member.user.avatar} />
-                          <AvatarFallback>{member.user.name.charAt(0)}</AvatarFallback>
+                          <AvatarImage src={member.avatar ?? undefined} />
+                          <AvatarFallback>
+                            {([member.firstName, member.lastName].filter(Boolean).join(' ') || member.email)
+                              .charAt(0)
+                              .toUpperCase()}
+                          </AvatarFallback>
                         </Avatar>
                         <div>
-                          <p className="font-medium">{member.user.name}</p>
-                          <p className="text-sm text-muted-foreground">{member.user.email}</p>
+                          <p className="font-medium">
+                            {[member.firstName, member.lastName].filter(Boolean).join(' ') || member.email}
+                          </p>
+                          <p className="text-sm text-muted-foreground">{member.email}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
@@ -564,9 +601,9 @@ export default function WorkspacesPage() {
                           </span>
                         </Badge>
                         <span className="text-xs text-muted-foreground">
-                          Joined {new Date(member.joinedAt).toLocaleDateString()}
+                          Joined {new Date(member.createdAt).toLocaleDateString()}
                         </span>
-                        {member.role !== 'owner' && (
+                        {member.role.toLowerCase() !== 'owner' && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="sm">

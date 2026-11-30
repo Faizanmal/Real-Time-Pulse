@@ -34,16 +34,30 @@ From the repository root on the VPS:
 3. Confirm `APP_DOMAIN=pulse.faizanmalik.me` and
    `API_DOMAIN=pulse-api.faizanmalik.me`. Do not change the bare domain or the
    existing `api.faizanmalik.me` record.
-4. Build and start the services:
+4. Build and start the app services:
 
    ```sh
    docker compose up -d --build
    ```
 
 The stack waits for Postgres and Redis, runs checked-in Prisma migrations, then
-starts the API and frontend. Caddy requests and renews HTTPS certificates after
-both DNS records resolve to the VPS. The frontend embeds its API and WebSocket
-subdomains at build time; rebuild it after changing those domain values.
+starts the API and frontend. Caddy requests and renews HTTPS certificates for
+the two app subdomains after both DNS records resolve to the VPS. The frontend
+embeds its API and WebSocket subdomains at build time; rebuild it after changing
+those domain values.
+
+If Nginx is installed on this VPS but serves no site, stop and disable it before
+starting the stack so Caddy can use ports 80 and 443:
+
+```sh
+sudo systemctl disable --now nginx
+docker compose up -d --build
+```
+
+This does not change DNS for the bare-domain portfolio or the existing
+`api.faizanmalik.me` service. Keep their DNS records pointed at their current
+host; Caddy is configured only for `pulse.faizanmalik.me` and
+`pulse-api.faizanmalik.me`.
 
 ## Check the deployment
 

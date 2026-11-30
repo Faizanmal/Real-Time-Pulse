@@ -26,16 +26,13 @@ export interface WorkspaceSettings {
 
 export interface WorkspaceMember {
   id: string;
-  userId: string;
-  workspaceId: string;
-  role: 'owner' | 'admin' | 'member' | 'viewer';
-  user: {
-    id: string;
-    name: string;
-    email: string;
-    avatar?: string;
-  };
-  joinedAt: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  avatar?: string | null;
+  role: string;
+  createdAt: string;
+  lastLoginAt?: string | null;
 }
 
 export interface WorkspaceInvite {

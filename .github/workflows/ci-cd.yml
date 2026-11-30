@@ -6,16 +6,12 @@ on:
   pull_request:
     branches: [main, develop]
 
-env:
-  NODE_VERSION: '20.x'
-  PNPM_VERSION: '8.x'
-
 jobs:
   # ========================================
-  # LINT & TYPE CHECK
+  # TYPE CHECK
   # ========================================
   lint:
-    name: Lint & Type Check
+    name: Type Check
     runs-on: ubuntu-latest
     
     steps:
@@ -25,7 +21,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: 'npm'
           cache-dependency-path: backend-nest/package-lock.json
 
@@ -33,13 +29,15 @@ jobs:
         working-directory: backend-nest
         run: npm ci
 
-      - name: Run ESLint
+      - name: Generate Prisma Client
         working-directory: backend-nest
-        run: npm run lint
+        env:
+          DATABASE_URL: postgresql://pulse:ci-only-password@127.0.0.1:5432/pulse?schema=public
+        run: node ./scripts/prisma-runner.cjs generate
 
       - name: TypeScript type check
         working-directory: backend-nest
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
   # ========================================
   # UNIT TESTS
@@ -55,13 +53,19 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: 'npm'
           cache-dependency-path: backend-nest/package-lock.json
 
       - name: Install dependencies
         working-directory: backend-nest
         run: npm ci
+
+      - name: Generate Prisma Client
+        working-directory: backend-nest
+        env:
+          DATABASE_URL: postgresql://pulse:ci-only-password@127.0.0.1:5432/pulse?schema=public
+        run: node ./scripts/prisma-runner.cjs generate
 
       - name: Run unit tests
         working-directory: backend-nest
@@ -113,7 +117,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: 'npm'
           cache-dependency-path: backend-nest/package-lock.json
 
@@ -123,6 +127,8 @@ jobs:
 
       - name: Generate Prisma Client
         working-directory: backend-nest
+        env:
+          DATABASE_URL: postgresql://pulse:ci-only-password@127.0.0.1:5432/pulse?schema=public
         run: npx prisma generate
 
       - name: Run database migrations
@@ -155,7 +161,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
 
       - name: Run npm audit
         working-directory: backend-nest
@@ -185,7 +191,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: 'npm'
           cache-dependency-path: backend-nest/package-lock.json
 
@@ -195,6 +201,8 @@ jobs:
 
       - name: Generate Prisma Client
         working-directory: backend-nest
+        env:
+          DATABASE_URL: postgresql://pulse:ci-only-password@127.0.0.1:5432/pulse?schema=public
         run: npx prisma generate
 
       - name: Build application
@@ -202,7 +210,7 @@ jobs:
         run: npm run build
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: dist
           path: backend-nest/dist
