@@ -122,8 +122,10 @@ export class SecurityMiddleware implements NestMiddleware {
   private isLocalHealthCheck(req: Request): boolean {
     if (req.method !== 'GET') return false;
 
+    // Use originalUrl: with forRoutes('*') Express rewrites req.path to '/'.
+    const path = (req.originalUrl || req.url || '').split('?')[0];
     const healthPaths = new Set(['/api/v1/health/ready', '/api/v1/health/live']);
-    if (!healthPaths.has(req.path)) return false;
+    if (!healthPaths.has(path)) return false;
 
     const remoteAddress = req.socket?.remoteAddress || req.ip || '';
     return (

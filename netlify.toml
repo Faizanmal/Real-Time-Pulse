@@ -5,6 +5,8 @@
 [build]
   base = "frontend"
   command = "npm run build"
+  # Relative to base. Netlify's Next.js runtime expects the .next directory.
+  publish = ".next"
 
 [build.environment]
   # Netlify's Next.js runtime builds its own output; standalone is for Docker only.
