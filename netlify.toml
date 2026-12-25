@@ -12,3 +12,8 @@
   # Netlify's Next.js runtime builds its own output; standalone is for Docker only.
   NEXT_STANDALONE_OUTPUT = "false"
   NODE_VERSION = "24"
+
+# Force the Next.js runtime. Without it Netlify publishes .next as static files and
+# every route returns 404.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
