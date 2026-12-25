@@ -1,117 +1,114 @@
-# Single VPS deployment
+﻿# Deployment: Netlify frontend + backend on the shared VM
 
-This deployment serves the app from `pulse.faizanmalik.me` and the API from
-`pulse-api.faizanmalik.me`. It does not change the DNS or hosting for the bare
-`faizanmalik.me` portfolio, `www.faizanmalik.me`, or the existing
-`api.faizanmalik.me` service.
+- Frontend (Next.js): Netlify at `pulse.faizanmalik.me`.
+- Backend: `compose.yaml` on the VM that already runs the `mycrm` stack. It starts
+  Postgres 16, Redis 7, a one-shot migration, the API (`pulse-api`), and a daily backup.
+- HTTPS: the existing `mycrm-caddy-1` owns ports 80 and 443. This stack opens no host
+  ports. It joins Caddy's Docker network and Caddy proxies `pulse-api.faizanmalik.me` to it.
 
-## Before starting
+This stack does not touch the `mycrm` containers, volumes, or database. Compose project
+names differ (`real-time-pulse` vs `mycrm`), so containers and volumes are separate.
+Service names are `pulse-api`, `postgres`, `redis`. Only `pulse-api` joins the shared
+network, so it cannot collide with mycrm's `backend` or `redis` DNS names.
 
-- A Linux VPS with Docker Engine and the Docker Compose plugin installed.
-- DNS `A` records for `pulse` and `pulse-api` under `faizanmalik.me`, both
-  pointing to the VPS public IPv4 address. Add `AAAA` records only if the VPS
-  has working public IPv6. Leave the bare-domain, `www`, and existing `api`
-  records as they are.
-- Allow inbound TCP ports 80 and 443 in the VPS firewall and provider firewall.
-  UDP 443 is optional for HTTP/3. Keep ports 3000, 5432, and 6379 private;
-  Compose does not publish them.
-- A working email address for certificate notices.
+## 1. DNS
 
-## Configure and start
+- `pulse-api` A record -> the VM public IPv4 (same IP as the CRM).
+- `pulse` CNAME -> your Netlify site (Netlify shows the exact target).
 
-From the repository root on the VPS:
+## 2. Prepare the VM (once)
 
-1. For a new install, copy `.env.example` to `.env`. If upgrading the already
-   started stack, copy the existing `.env.production` to `.env` instead so its
-   passwords and encryption key remain the same. Keep `.env` private with
-   `chmod 600 .env`.
-2. Replace the example email and generate a different 64-character hex value
-   for `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, `ENCRYPTION_KEY`,
-   and `ONBOARDING_FUNNEL_HMAC_KEY`. Generate each separately with
-   `openssl rand -hex 32`. Keep these values in a password manager. Back up the
-   encryption key securely; existing encrypted integration credentials cannot
-   be read if that key is lost.
-3. Confirm `APP_DOMAIN=pulse.faizanmalik.me` and
-   `API_DOMAIN=pulse-api.faizanmalik.me`. Do not change the bare domain or the
-   existing `api.faizanmalik.me` record.
-4. Build and start the app services:
-
-   ```sh
-   docker compose up -d --build
-   ```
-
-The stack waits for Postgres and Redis, runs checked-in Prisma migrations, then
-starts the API and frontend. Caddy requests and renews HTTPS certificates for
-the two app subdomains after both DNS records resolve to the VPS. The frontend
-embeds its API and WebSocket subdomains at build time; rebuild it after changing
-those domain values.
-
-If Nginx is installed on this VPS but serves no site, stop and disable it before
-starting the stack so Caddy can use ports 80 and 443:
+Check capacity first. A second Postgres and Redis need RAM and disk:
 
 ```sh
-sudo systemctl disable --now nginx
+free -h && df -h /
+```
+
+Find Caddy's network and Caddyfile:
+
+```sh
+docker inspect mycrm-caddy-1 --format '{{json .NetworkSettings.Networks}}'
+docker inspect mycrm-caddy-1 --format '{{json .Mounts}}'
+```
+
+Clone the repo (this path becomes the `VPS_APP_DIR` secret):
+
+```sh
+git clone <repo-url> ~/real-time-pulse && cd ~/real-time-pulse
+cp .env.example .env && chmod 600 .env
+```
+
+Edit `.env`:
+- `PROXY_NETWORK` = the network name from the first command (`mycrm_mycrm_net` on this VM).
+- Generate separate values with `openssl rand -hex 32` for `POSTGRES_PASSWORD`,
+  `REDIS_PASSWORD`, `JWT_SECRET`, `ENCRYPTION_KEY`, `ONBOARDING_FUNNEL_HMAC_KEY`.
+  Back up `ENCRYPTION_KEY`; stored integration credentials are unreadable without it.
+- Keep `APP_DOMAIN=pulse.faizanmalik.me` and `API_DOMAIN=pulse-api.faizanmalik.me`.
+
+## 3. Start the backend
+
+```sh
 docker compose up -d --build
+docker compose ps
 ```
 
-This does not change DNS for the bare-domain portfolio or the existing
-`api.faizanmalik.me` service. Keep their DNS records pointed at their current
-host; Caddy is configured only for `pulse.faizanmalik.me` and
-`pulse-api.faizanmalik.me`.
+## 4. Route Caddy to it
 
-## Check the deployment
+Back up the CRM's Caddyfile, append the contents of `deploy/Caddyfile.snippet` to it,
+then validate and reload without restarting Caddy:
 
 ```sh
-docker compose ps
-docker compose logs --tail=100 caddy migrate backend frontend
-curl -fsS https://pulse-api.faizanmalik.me/api/v1/health/ready
+cp /opt/mycrm/Caddyfile.vm /opt/mycrm/Caddyfile.vm.bak
+docker exec mycrm-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+docker exec mycrm-caddy-1 caddy reload --config /etc/caddy/Caddyfile
 ```
 
-Open `https://pulse.faizanmalik.me` in a browser and check account creation,
-sign-in, sign-out, and realtime updates. If enabling Google or GitHub sign-in,
-register these callback URLs with the providers:
+If the reload does not see the edit (single-file bind mounts can go stale after an
+editor replaces the file), restart Caddy from the mycrm project. That briefly
+interrupts the CRM.
 
+Caddy requests the certificate once the DNS record resolves to the VM.
+
+## 5. Netlify
+
+1. Import the repo. `netlify.toml` sets the base directory to `frontend`.
+2. Set env vars (inlined at build time), then redeploy:
+   - `NEXT_PUBLIC_API_URL=https://pulse-api.faizanmalik.me`
+   - `NEXT_PUBLIC_WS_URL=https://pulse-api.faizanmalik.me`
+   - `NEXT_PUBLIC_APP_URL=https://pulse.faizanmalik.me`
+3. Add `pulse.faizanmalik.me` as the custom domain. Do not use `*.netlify.app`: session
+   cookies are `SameSite=Lax`, so app and API must share `faizanmalik.me`.
+4. Backend CORS, WebSocket origins, and OAuth redirects follow `FRONTEND_URL`, which
+   `compose.yaml` builds from `APP_DOMAIN`. Netlify deploy previews cannot call the API
+   unless you add their origins to it.
+
+## 6. Verify
+
+```sh
+curl -fsS https://pulse-api.faizanmalik.me/api/v1/health/ready
+docker compose logs --tail=100 migrate pulse-api
+```
+
+Then open `https://pulse.faizanmalik.me` and test sign-up, sign-in, and realtime updates.
+OAuth callbacks:
 - Google: `https://pulse-api.faizanmalik.me/api/v1/auth/google/callback`
 - GitHub: `https://pulse-api.faizanmalik.me/api/v1/auth/github/callback`
 
-Keep optional integrations disabled until their provider credentials and
-webhook URLs are configured.
+## Automated deploys
 
-## Recover a previously failed initial migration
+A push to `main` runs `.github/workflows/ci-cd.yml`. After tests pass, `deploy-vps` SSHes
+to the VM, saves the current commit to `.previous-sha`, checks out the new commit, and runs
+`docker compose up -d --build`. It polls the health endpoint and redeploys the previous
+commit on failure. Required: secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_APP_DIR`,
+`SLACK_WEBHOOK` (delete the Slack step if unused) and repository variable `API_DOMAIN`.
+The SSH user must be able to run `docker`. Rollback does not undo migrations, so keep each
+migration compatible with the previous release.
 
-If the first deployment recorded migration
-`20261128100000_integration_token_encryption_version` as failed, first make sure
-the migration SQL refers to the mapped table `"integrations"`. Then mark only
-that failed attempt as rolled back and rerun the default stack:
+## Backups and operations
 
-```sh
-docker compose run --build --rm migrate node ./scripts/prisma-runner.cjs migrate resolve --rolled-back 20261128100000_integration_token_encryption_version
-docker compose up -d --build
-```
+The `backup` service dumps Postgres at startup and daily, keeping 14 days in the
+`real-time-pulse_postgres_backups` volume on the same disk. Copy dumps off the VM and test
+a restore before storing real customer data.
 
-Do not mark it as applied: the failed migration did not add its column.
-
-## Backups and updates
-
-The `backup` service writes a compressed Postgres dump immediately at startup,
-then daily, and keeps 14 days in the `postgres_backups` Docker volume. That
-volume is on the same VPS disk, so it is not a disaster recovery copy. Configure
-provider snapshots or copy backups to a separate storage account, and test a
-restore into a disposable database before storing real customer data.
-
-To update, pull the desired commit and rerun `docker compose up -d --build`.
-The migration service runs before the API is restarted.
-Review migration compatibility before deploying schema changes to an existing
-database. Do not remove the `postgres_data` volume when updating.
-
-The repository supplies deployment configuration, but cannot verify the VPS,
-DNS records, provider firewall, certificate issuance, off-site backup, or OAuth
-provider settings. Confirm those on the server before treating the deployment
-as live.
-
-## Stop the stack
-
-From the repository root, run `docker compose down`. This stops and removes the
-containers and network while keeping the named database, Redis, Caddy, and
-backup volumes. Do not add `-v` unless you intentionally want to delete the
-stored data.
+Stop only this stack with `docker compose down` from the repo directory. Never add `-v`
+unless you intend to delete its data. Never run these commands in the `mycrm` directory.

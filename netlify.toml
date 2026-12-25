@@ -1,0 +1,12 @@
+# Frontend deploys to Netlify. The API and data services run on the VPS (see deploy/VPS.md).
+# Set NEXT_PUBLIC_API_URL, NEXT_PUBLIC_WS_URL, NEXT_PUBLIC_APP_URL in the Netlify UI
+# (Site configuration > Environment variables). They are inlined at build time.
+
+[build]
+  base = "frontend"
+  command = "npm run build"
+
+[build.environment]
+  # Netlify's Next.js runtime builds its own output; standalone is for Docker only.
+  NEXT_STANDALONE_OUTPUT = "false"
+  NODE_VERSION = "24"
