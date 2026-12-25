@@ -7,7 +7,7 @@ x-logging: &default-logging
     max-file: "5"
 
 services:
-  postgres:
+  pulse-postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -25,7 +25,7 @@ services:
     networks: [data]
     logging: *default-logging
 
-  redis:
+  pulse-redis:
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
@@ -50,10 +50,10 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://pulse:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/pulse?schema=public
+      DATABASE_URL: postgresql://pulse:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@pulse-postgres:5432/pulse?schema=public
     command: ["npm", "run", "prisma:migrate:deploy"]
     depends_on:
-      postgres:
+      pulse-postgres:
         condition: service_healthy
     networks: [data]
     logging: *default-logging
@@ -70,15 +70,15 @@ services:
       NODE_ENV: production
       PORT: "3000"
       FRONTEND_URL: https://${APP_DOMAIN:?Set APP_DOMAIN in .env}
-      DATABASE_URL: postgresql://pulse:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/pulse?schema=public
-      REDIS_HOST: redis
+      DATABASE_URL: postgresql://pulse:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@pulse-postgres:5432/pulse?schema=public
+      REDIS_HOST: pulse-redis
       REDIS_PORT: "6379"
       REDIS_DB: "0"
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     depends_on:
       migrate:
         condition: service_completed_successfully
-      redis:
+      pulse-redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -93,7 +93,7 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      PGHOST: postgres
+      PGHOST: pulse-postgres
       PGPORT: "5432"
       PGUSER: pulse
       PGDATABASE: pulse
@@ -113,7 +113,7 @@ services:
     volumes:
       - postgres_backups:/backups
     depends_on:
-      postgres:
+      pulse-postgres:
         condition: service_healthy
     networks: [data]
     logging: *default-logging
