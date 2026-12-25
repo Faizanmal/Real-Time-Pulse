@@ -1,4 +1,4 @@
-﻿# Deployment: Netlify frontend + backend on the shared VM
+# Deployment: Netlify frontend + backend on the shared VM
 
 - Frontend (Next.js): Netlify at `pulse.faizanmalik.me`.
 - Backend: `compose.yaml` on the VM that already runs the `mycrm` stack. It starts
